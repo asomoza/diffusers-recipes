@@ -86,4 +86,4 @@ torch = [
 torchvision = [
   { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-diffusers = { git = "https://github.com/huggingface/diffusers", rev = "d42ebf9c6e0b46103b74283f5324357a67acaa04" }
+diffusers = { git = "https://github.com/huggingface/diffusers", rev = "35087a644038eb531f48581708d4763044cb4852" }

@@ -19,6 +19,7 @@ Image models:
 * [GLM-Image](https://github.com/asomoza/diffusers-recipes/blob/main/models/glm-image/README.md)
 * [Krea-2-Turbo](https://github.com/asomoza/diffusers-recipes/blob/main/models/krea2_turbo/README.md)
 * [MOSS-Image](https://github.com/asomoza/diffusers-recipes/blob/main/models/moss_image/README.md)
+* [P-H3-Image](https://github.com/asomoza/diffusers-recipes/blob/main/models/p_h3_image/README.md)
 * [Qwen-Image-2512](https://github.com/asomoza/diffusers-recipes/blob/main/models/qwen_image_2512/README.md)
 * [Qwen-Image-2.1](https://github.com/asomoza/diffusers-recipes/blob/main/models/qwen_image_2_1/README.md)
 * [Qwen-Image-Edit-2511](https://github.com/asomoza/diffusers-recipes/blob/main/models/qwen_image_edit_2511/README.md)
