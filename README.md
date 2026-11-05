@@ -32,6 +32,10 @@ Video models:
 * [LTX-2.3](https://github.com/asomoza/diffusers-recipes/blob/main/models/ltx2_3/README.md)
 * [MiniMax-H3](https://github.com/asomoza/diffusers-recipes/blob/main/models/minimax_h3/README.md)
 
+3D models:
+
+* [Idol](https://github.com/asomoza/diffusers-recipes/blob/main/models/idol/README.md)
+
 ### USING THIS REPOSITORY
 
 If you want, you can also run the scripts directly from this repository.
