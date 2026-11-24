@@ -36,6 +36,10 @@ Video models:
 
 * [Idol](https://github.com/asomoza/diffusers-recipes/blob/main/models/idol/README.md)
 
+Motion models:
+
+* [GEM-X SOMA](https://github.com/asomoza/diffusers-recipes/blob/main/models/gemx_soma/README.md)
+
 ### USING THIS REPOSITORY
 
 If you want, you can also run the scripts directly from this repository.
