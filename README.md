@@ -39,6 +39,7 @@ Video models:
 Motion models:
 
 * [GEM-X SOMA](https://github.com/asomoza/diffusers-recipes/blob/main/models/gemx_soma/README.md)
+* [Kimodo](https://github.com/asomoza/diffusers-recipes/blob/main/models/kimodo/README.md)
 
 ### USING THIS REPOSITORY
 
