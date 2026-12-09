@@ -10,10 +10,11 @@ blocks_id = "OzzyGT/Kimodo_SOMA_Modular"
 repo_id = "OzzyGT/Kimodo_SOMA_RP_v1_2"
 output_dir = "./outputs/kimodo"
 loop_path = "./outputs/kimodo/run_loop.npz"  # from run_loop.py
+idle_path = "./outputs/kimodo/idle.npz"  # from idle.py
 prompt = "A person standing in place takes off running forward and speeds up to a sprint."
-seed = 11
-num_frames = 90
-z = 5.0  # how far he runs before he reaches the loop's first stride
+seed = 3
+num_frames = 35  # a game start: about 0.7 s of acceleration to the run's speed
+z = 1.9  # where the loop frames begin: far enough that he reaches the loop's speed without sliding
 
 blocks = ModularPipelineBlocks.from_pretrained(
     blocks_id, trust_remote_code=True, components_repo=repo_id, trust_components_code=True
@@ -25,9 +26,11 @@ forward_kinematics = sys.modules[type(pipe.motion_codec).__module__].forward_kin
 skeleton = pipe.motion_codec.config.skeleton_data["output"]
 
 
-def fix_up(motion, placed):
+def fix_up(motion, placed, eased=True):
     """The clips are a guide and the result lands a few cm off them. Move the body by that difference only in frames
-    where both feet are in the air, so planted feet don't slide, then paste the clips back with their blend."""
+    where both feet are in the air, so planted feet don't slide, then paste the clips back. The clip's hips position
+    on the ground is pasted in full; height and rotations blend into the generated motion over `blend` frames, with
+    an eased curve when `eased` (small motions like an idle show the corners of a straight blend)."""
     frames = len(motion["root_positions"])
     airborne = ~motion["foot_contacts"].any(axis=1)
     offset = np.zeros((frames, 3), dtype=np.float32)
@@ -55,10 +58,16 @@ def fix_up(motion, placed):
             weight[: entry["blend"]] = np.linspace(0, 1, entry["blend"] + 1)[:-1]
         if entry["blend"] and end < frames:
             weight[-entry["blend"] :] = np.linspace(1, 0, entry["blend"] + 1)[1:]
+        if eased:
+            weight = weight * weight * (3 - 2 * weight)
         for key, value in motion.items():
             if key not in arrays or value.shape[1:] != arrays[key].shape[1:]:
                 continue
             alpha = weight.reshape(n, *([1] * (value.ndim - 1)))
+            if key in ("root_positions", "smooth_root_pos"):
+                # blending the position on the ground squeezes the steps at the clip edges, so paste it in full
+                alpha = np.repeat(alpha, 3, axis=1)
+                alpha[:, [0, 2]] = 1.0
             if value.dtype == bool:
                 value[start:end] = np.where(alpha >= 0.5, arrays[key], value[start:end])
             else:
@@ -81,20 +90,23 @@ def fix_up(motion, placed):
 
 
 loop = dict(np.load(loop_path))
+idle = dict(np.load(idle_path))
 
-# The loop's first stride (frames 3 to 20) faces a little away from where it runs. `alignment="origin"` turns the clip so
-# he faces forward, so the yaw turns it back and he runs straight.
+# Frames 3 to 9 of the loop (its loop frames 0 to 6) are the clip every running piece starts or ends on. They face a
+# little away from where he runs: `alignment="origin"` turns the clip so he faces forward, so the yaw turns it back.
 heading = loop["global_root_heading"][3]
-travel = loop["root_positions"][54] - loop["root_positions"][3]
+travel = loop["root_positions"][20] - loop["root_positions"][3]
 yaw = round(float(np.degrees(np.arctan2(heading[1], heading[0]) - np.arctan2(travel[0], travel[2]))), 2)
-print("yaw:", yaw)
 
-# The start ends with the first stride of the loop, so the loop continues from its frame 20 without a jump.
+# The start begins on the idle's first frames and ends on the loop's frames 0 to 6, so the loop continues from its
+# frame 7. Letting go during the start stops it at frame 6 (run_start_stop.py), frame 19 (run_start_mid_stop.py)
+# or frame 31, where it reaches the loop's frames (run_stop.py).
 clips = [
+    {"motion": idle, "source_start": 0, "source_end": 10, "anchor": "start", "blend": 4, "alignment": "origin"},
     {
         "motion": loop,
         "source_start": 3,
-        "source_end": 20,
+        "source_end": 10,
         "anchor": "end",
         "blend": 3,
         "alignment": "origin",

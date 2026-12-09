@@ -10,16 +10,13 @@ blocks_id = "OzzyGT/Kimodo_SOMA_Modular"
 repo_id = "OzzyGT/Kimodo_SOMA_RP_v1_2"
 output_dir = "./outputs/kimodo"
 loop_path = "./outputs/kimodo/run_loop.npz"  # from run_loop.py
-first_prompt = (
-    "A person running fast plants one foot, spins around and runs back in the opposite direction without stopping."
-)
-first_seed = 7
-second_prompt = (
+prompt = (
     "A person running fast skids to a sudden stop, leaning back with his legs straight and wide apart, "
     "then turns around and sprints back the other way."
 )
-second_seed = 3
-yaw = 6.44  # the loop's first stride, same as in run_start.py
+seed = 6
+num_frames = 80  # shorter turns don't leave room for the wide slide
+z = 1.5  # where the loop frames after the turn begin: he slides past that point, turns and runs back through it
 
 blocks = ModularPipelineBlocks.from_pretrained(
     blocks_id, trust_remote_code=True, components_repo=repo_id, trust_components_code=True
@@ -31,9 +28,11 @@ forward_kinematics = sys.modules[type(pipe.motion_codec).__module__].forward_kin
 skeleton = pipe.motion_codec.config.skeleton_data["output"]
 
 
-def fix_up(motion, placed):
+def fix_up(motion, placed, eased=True):
     """The clips are a guide and the result lands a few cm off them. Move the body by that difference only in frames
-    where both feet are in the air, so planted feet don't slide, then paste the clips back with their blend."""
+    where both feet are in the air, so planted feet don't slide, then paste the clips back. The clip's hips position
+    on the ground is pasted in full; height and rotations blend into the generated motion over `blend` frames, with
+    an eased curve when `eased` (small motions like an idle show the corners of a straight blend)."""
     frames = len(motion["root_positions"])
     airborne = ~motion["foot_contacts"].any(axis=1)
     offset = np.zeros((frames, 3), dtype=np.float32)
@@ -61,10 +60,16 @@ def fix_up(motion, placed):
             weight[: entry["blend"]] = np.linspace(0, 1, entry["blend"] + 1)[:-1]
         if entry["blend"] and end < frames:
             weight[-entry["blend"] :] = np.linspace(1, 0, entry["blend"] + 1)[1:]
+        if eased:
+            weight = weight * weight * (3 - 2 * weight)
         for key, value in motion.items():
             if key not in arrays or value.shape[1:] != arrays[key].shape[1:]:
                 continue
             alpha = weight.reshape(n, *([1] * (value.ndim - 1)))
+            if key in ("root_positions", "smooth_root_pos"):
+                # blending the position on the ground squeezes the steps at the clip edges, so paste it in full
+                alpha = np.repeat(alpha, 3, axis=1)
+                alpha[:, [0, 2]] = 1.0
             if value.dtype == bool:
                 value[start:end] = np.where(alpha >= 0.5, arrays[key], value[start:end])
             else:
@@ -88,51 +93,20 @@ def fix_up(motion, placed):
 
 loop = dict(np.load(loop_path))
 
-# First pass: the loop's stride at the start and the same stride turned around at the end. `z` is where the stride after
-# the turn begins: he runs past that point, turns and comes back through it. This gives the timing and the momentum.
-clips = [
-    {
-        "motion": loop,
-        "source_start": 3,
-        "source_end": 20,
-        "anchor": "start",
-        "blend": 3,
-        "alignment": "origin",
-        "yaw": yaw,
-    },
-    {
-        "motion": loop,
-        "source_start": 3,
-        "source_end": 20,
-        "anchor": "end",
-        "blend": 3,
-        "alignment": "origin",
-        "yaw": 180 + yaw,
-        "z": 2.0,
-    },
-]
-output = pipe(
-    prompt=first_prompt,
-    num_frames=90,
-    seed=first_seed,
-    num_inference_steps=100,
-    source_motions=clips,
-    output=["motion", "motion_conditions"],
-)
-first = fix_up(
-    {key: value[0].cpu().numpy() for key, value in output["motion"].items()}, output["motion_conditions"]["placed"]
-)
+# Frames 3 to 9 of the loop (its loop frames 0 to 6) are the clip every running piece starts or ends on. They face a
+# little away from where he runs: `alignment="origin"` turns the clip so he faces forward, so the yaw turns it back.
+heading = loop["global_root_heading"][3]
+travel = loop["root_positions"][20] - loop["root_positions"][3]
+yaw = round(float(np.degrees(np.arctan2(heading[1], heading[0]) - np.arctan2(travel[0], travel[2]))), 2)
 
-# Second pass: keep only the first pass's first and last strides where they are and generate the turn again in between,
-# like inpainting. 10 more frames give him more time for the turn.
-clips = [
-    {"motion": first, "source_start": 0, "source_end": 20, "anchor": "start", "blend": 3, "alignment": "world"},
-    {"motion": first, "source_start": 72, "source_end": 90, "anchor": "end", "blend": 3, "alignment": "world"},
-]
+# The turn begins on the loop's frames 0 to 6 and ends on the same frames turned around, so the loop continues from
+# its frame 7 the other way. The same turn works in both directions.
+clip = {"motion": loop, "source_start": 3, "source_end": 10, "blend": 3, "alignment": "origin"}
+clips = [{**clip, "anchor": "start", "yaw": yaw}, {**clip, "anchor": "end", "yaw": 180 + yaw, "z": z}]
 output = pipe(
-    prompt=second_prompt,
-    num_frames=100,
-    seed=second_seed,
+    prompt=prompt,
+    num_frames=num_frames,
+    seed=seed,
     num_inference_steps=100,
     source_motions=clips,
     output=["motion", "motion_conditions"],
@@ -144,5 +118,4 @@ motion = fix_up(
 if not os.path.exists(output_dir):
     os.makedirs(output_dir)
 
-np.savez(os.path.join(output_dir, "turn_first_pass.npz"), **first)
 np.savez(os.path.join(output_dir, "turn.npz"), **motion)

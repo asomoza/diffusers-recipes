@@ -9,7 +9,7 @@ dependencies = [
   "diffusers>=0.41.0.dev0",
   "diffusers-mm>=0.4.0",
   "opencv-python-headless>=4.10",
-  "peft>=0.20.0",
+  "peft>=0.21.0",
   "plyfile>=1.1.5",
   "scipy>=1.11",
   "torch>=2.13.0",
@@ -37,7 +37,10 @@ all = [
   "sdnq>=0.2.8",
   "kernels>=0.16.1",
   "av>=18.1.0",
+  "scikit-image>=0.26.0",
+  "trimesh>=5.2.2",
 ]
+3d = ["scikit-image>=0.26.0", "trimesh>=5.2.2"]
 
 [tool.ruff]
 line-length = 119

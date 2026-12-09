@@ -179,6 +179,26 @@ bm = bmesh.new()
 bm.from_mesh(low.data)
 bmesh.ops.triangulate(bm, faces=bm.faces)
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+# The voxel clean-up can leave tiny loose pieces next to the body. Keep only the body (the biggest connected piece):
+# the decimation collapses loose pieces into flat two-sided slivers, and glTF exporters drop those faces as invalid,
+# which leaves small holes.
+faces_left = set(bm.faces)
+pieces = []
+while faces_left:
+    piece = [faces_left.pop()]
+    stack = list(piece)
+    while stack:
+        for edge in stack.pop().edges:
+            for face in edge.link_faces:
+                if face in faces_left:
+                    faces_left.remove(face)
+                    piece.append(face)
+                    stack.append(face)
+    pieces.append(piece)
+pieces.sort(key=len)
+for piece in pieces[:-1]:
+    bmesh.ops.delete(bm, geom=piece, context="FACES")
+print(f"loose pieces removed: {len(pieces) - 1}")
 bm.to_mesh(low.data)
 bm.free()
 dec = low.modifiers.new("Decimate", "DECIMATE")

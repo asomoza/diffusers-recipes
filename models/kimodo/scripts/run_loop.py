@@ -11,9 +11,10 @@ repo_id = "OzzyGT/Kimodo_SOMA_RP_v1_2"
 output_dir = "./outputs/kimodo"
 prompt = "a person running fast"
 take_seed = 5  # the take the stride comes from
-loop_seed = 9  # the loop generated between the two copies of the stride
-stride_start, stride_end = 59, 76  # one stride of the take, from one left foot step to the next
-loop_frames = 68
+loop_seed = 12  # the loop generated between the two copies of the clip
+clip_start = 63  # mid-stride, where the speed is steady
+clip_frames = 9
+loop_length = 17  # one stride: a left step and a right step
 blend = 3
 
 blocks = ModularPipelineBlocks.from_pretrained(
@@ -26,9 +27,11 @@ forward_kinematics = sys.modules[type(pipe.motion_codec).__module__].forward_kin
 skeleton = pipe.motion_codec.config.skeleton_data["output"]
 
 
-def fix_up(motion, placed):
+def fix_up(motion, placed, eased=True):
     """The clips are a guide and the result lands a few cm off them. Move the body by that difference only in frames
-    where both feet are in the air, so planted feet don't slide, then paste the clips back with their blend."""
+    where both feet are in the air, so planted feet don't slide, then paste the clips back. The clip's hips position
+    on the ground is pasted in full; height and rotations blend into the generated motion over `blend` frames, with
+    an eased curve when `eased` (small motions like an idle show the corners of a straight blend)."""
     frames = len(motion["root_positions"])
     airborne = ~motion["foot_contacts"].any(axis=1)
     offset = np.zeros((frames, 3), dtype=np.float32)
@@ -56,10 +59,16 @@ def fix_up(motion, placed):
             weight[: entry["blend"]] = np.linspace(0, 1, entry["blend"] + 1)[:-1]
         if entry["blend"] and end < frames:
             weight[-entry["blend"] :] = np.linspace(1, 0, entry["blend"] + 1)[1:]
+        if eased:
+            weight = weight * weight * (3 - 2 * weight)
         for key, value in motion.items():
             if key not in arrays or value.shape[1:] != arrays[key].shape[1:]:
                 continue
             alpha = weight.reshape(n, *([1] * (value.ndim - 1)))
+            if key in ("root_positions", "smooth_root_pos"):
+                # blending the position on the ground squeezes the steps at the clip edges, so paste it in full
+                alpha = np.repeat(alpha, 3, axis=1)
+                alpha[:, [0, 2]] = 1.0
             if value.dtype == bool:
                 value[start:end] = np.where(alpha >= 0.5, arrays[key], value[start:end])
             else:
@@ -84,52 +93,44 @@ def fix_up(motion, placed):
 # 1. A short take of the run. Even good takes speed up and slow down, so only one stride of it is used.
 take = pipe(prompt=prompt, num_frames=120, seed=take_seed, num_inference_steps=100, output="motion")
 source = {key: value[0].cpu().numpy() for key, value in take.items()}
-left_toe = source["foot_contacts"][:, 1]
-print("left foot steps:", np.flatnonzero(left_toe[1:] & ~left_toe[:-1]) + 1)
 
-# 2. The loop: the stride at the start and again at the end, moved forward by the distance it runs in the loop.
+# 2. The loop: a few frames of the stride at the start and again at the end, one stride later and moved forward by
+# the distance the stride runs. Kimodo generates the rest of the stride in between.
 root = source["root_positions"]
-speed = np.linalg.norm(root[stride_end, [0, 2]] - root[stride_start, [0, 2]]) / ((stride_end - stride_start) / 30)
-loop_length = loop_frames - (stride_end - stride_start)
-z = round(round(float(speed), 2) * loop_length / 30, 2)  # 4.72 m/s for 51 frames: 8.02 m
-print(f"stride speed {speed:.2f} m/s, end clip {z} m ahead")
-clips = [
-    {
-        "motion": source,
-        "source_start": stride_start,
-        "source_end": stride_end,
-        "anchor": "start",
-        "blend": blend,
-        "alignment": "origin",
-    },
-    {
-        "motion": source,
-        "source_start": stride_start,
-        "source_end": stride_end,
-        "anchor": "end",
-        "blend": blend,
-        "alignment": "origin",
-        "z": z,
-    },
-]
+travel = root[clip_start + loop_length] - root[clip_start]
+speed = np.linalg.norm(travel[[0, 2]]) / (loop_length / 30)
+z = round(round(float(speed), 2) * loop_length / 30, 2)  # 4.78 m/s for 17 frames: 2.71 m
+# At frame 63 he faces a little away from where he runs: `alignment="origin"` turns the clip so he faces forward, so
+# the yaw turns it back and the loop runs straight.
+heading = source["global_root_heading"][clip_start]
+yaw = round(float(np.degrees(np.arctan2(heading[1], heading[0]) - np.arctan2(travel[0], travel[2]))), 2)
+print(f"stride speed {speed:.2f} m/s, end clip {z} m ahead, yaw {yaw}")
+clip = {
+    "motion": source,
+    "source_start": clip_start,
+    "source_end": clip_start + clip_frames,
+    "blend": blend,
+    "alignment": "origin",
+    "yaw": yaw,
+}
+clips = [{**clip, "anchor": "start"}, {**clip, "anchor": "end", "z": z}]
 output = pipe(
     prompt=prompt,
-    num_frames=loop_frames,
+    num_frames=loop_length + clip_frames,
     seed=loop_seed,
     num_inference_steps=100,
     source_motions=clips,
     output=["motion", "motion_conditions"],
 )
 motion = {key: value[0].cpu().numpy() for key, value in output["motion"].items()}
-placed = output["motion_conditions"]["placed"]  # (output start, output end, placed arrays, clip settings)
-
-fix_up(motion, placed)
+# A run moves enough to hide the corners of a straight blend.
+fix_up(motion, output["motion_conditions"]["placed"], eased=False)
 
 # Frames `blend` to `blend + loop_length` are the loop: both ends are the same stride frame, so it repeats seamlessly.
 joints = motion["posed_joints"]
 first, wrap = joints[blend], joints[blend + loop_length]
 seam = np.abs((first - first[0] * [1, 0, 1]) - (wrap - wrap[0] * [1, 0, 1])).max()
-print(f"loop: frames {blend} to {blend + loop_length}, seam error {seam:.6f} m")
+print(f"loop: frames {blend} to {blend + loop_length - 1}, seam error {seam:.6f} m")
 
 if not os.path.exists(output_dir):
     os.makedirs(output_dir)
