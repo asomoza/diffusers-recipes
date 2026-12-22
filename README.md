@@ -17,6 +17,7 @@ Image models:
 * [FLUX.2-klein-9B](https://github.com/asomoza/diffusers-recipes/blob/main/models/flux2_klein_9B/README.md)
 * [FLUX 3 Image Klein](https://github.com/asomoza/diffusers-recipes/blob/main/models/flux3_image_klein/README.md)
 * [GLM-Image](https://github.com/asomoza/diffusers-recipes/blob/main/models/glm-image/README.md)
+* [iris-360](https://github.com/asomoza/diffusers-recipes/blob/main/models/iris_360/README.md)
 * [Krea-2-Turbo](https://github.com/asomoza/diffusers-recipes/blob/main/models/krea2_turbo/README.md)
 * [MOSS-Image](https://github.com/asomoza/diffusers-recipes/blob/main/models/moss_image/README.md)
 * [P-H3-Image](https://github.com/asomoza/diffusers-recipes/blob/main/models/p_h3_image/README.md)
